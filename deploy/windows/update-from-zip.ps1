@@ -27,18 +27,26 @@ function Step([string]$m) { Write-Host "`n==> $m" -ForegroundColor Cyan }
 # ---------- 1. Find the installation ----------
 Step 'Looking for the ORA ITSM installation'
 if (-not $AppDir) {
+  # Size and last write include the -wal file (recent changes live there until SQLite checkpoints them)
   $dbs = Get-ChildItem -Path C:\ -Recurse -Filter ora-itsm.db -File -ErrorAction SilentlyContinue |
-    Where-Object { $_.Directory.Name -eq 'data' -and (Test-Path (Join-Path $_.Directory.Parent.FullName 'server\index.js')) } |
-    Sort-Object Length, LastWriteTime -Descending
+    Where-Object { $_.Directory.Name -eq 'data' -and $_.FullName -notlike 'C:\ora-backup-*' -and (Test-Path (Join-Path $_.Directory.Parent.FullName 'server\index.js')) } |
+    ForEach-Object {
+      $wal = Get-Item ($_.FullName + '-wal') -ErrorAction SilentlyContinue
+      $last = if ($wal -and $wal.LastWriteTime -gt $_.LastWriteTime) { $wal.LastWriteTime } else { $_.LastWriteTime }
+      [pscustomobject]@{ File = $_; Size = $_.Length + $(if ($wal) { $wal.Length } else { 0 }); Last = $last }
+    } | Sort-Object Last, Size -Descending
   if (-not $dbs) { throw 'No installation found. Run again with -AppDir "C:\path\to\ora-itsm".' }
-  Write-Host 'Databases found (largest first):'
-  $dbs | ForEach-Object { Write-Host ("  {0,8} KB  {1:dd/MM/yyyy HH:mm}  {2}" -f [math]::Round($_.Length / 1KB), $_.LastWriteTime, $_.FullName) }
+  Write-Host 'Databases found (most recently used first):'
+  $dbs | ForEach-Object { Write-Host ("  {0,8} KB  {1:dd/MM/yyyy HH:mm}  {2}" -f [math]::Round($_.Size / 1KB), $_.Last, $_.File.FullName) }
+  $taskDir = (Get-ScheduledTask -TaskName 'ORA-ITSM' -ErrorAction SilentlyContinue).Actions.WorkingDirectory
+  if ($taskDir) { Write-Host "Folder started automatically by the ORA-ITSM scheduled task: $taskDir" }
+  $dbs = @($dbs | ForEach-Object { $_.File })
   $AppDir = $dbs[0].Directory.Parent.FullName
 }
 $AppDir = (Resolve-Path $AppDir).Path
 if (-not (Test-Path (Join-Path $AppDir 'server\index.js'))) { throw "$AppDir is not an ORA ITSM folder." }
 Write-Host "`nInstallation to update: $AppDir" -ForegroundColor Yellow
-$answer = Read-Host 'Is this the folder with your real data? (Y/N)'
+$answer = Read-Host 'Is this the folder with your real data? Type Y then Enter (N to cancel)'
 if ($answer -notmatch '^[YyOo]') { throw 'Cancelled. Run again with -AppDir "C:\path\to\ora-itsm".' }
 
 # ---------- 2. Backup ----------
