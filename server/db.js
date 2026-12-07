@@ -147,6 +147,8 @@ const DEFAULT_SETTINGS = {
   contract_start: new Date().toISOString().slice(0, 7),
   ticket_prefix: 'ORA',
   alert_threshold_pct: 80,
+  // Allowance email alerts, in hours used (a final alert is always sent when the allowance is used up)
+  alert_hours: [20, 30],
   business_hours: { offset: 180, days: [0, 1, 2, 3, 4], start: '08:00', end: '16:00' },
   categories: [
     'Microsoft 365', 'Exchange Online', 'Teams', 'SharePoint / OneDrive', 'Entra ID / Active Directory',

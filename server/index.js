@@ -775,6 +775,11 @@ app.put('/api/settings', admin, wrap((req, res) => {
       v = Number(v);
       if (!Number.isFinite(v) || v < 0) throw new HttpError(400, `Invalid value: ${key}`);
     }
+    if (key === 'alert_hours') {
+      const list = (Array.isArray(v) ? v : String(v).split(/[;,\s]+/)).filter((x) => x !== '').map(Number);
+      if (list.some((h) => !Number.isFinite(h) || h <= 0)) throw new HttpError(400, 'Invalid alert hours');
+      v = [...new Set(list)].sort((a, b) => a - b);
+    }
     if (key === 'contract_cycle_day') {
       v = Number(v);
       if (!Number.isInteger(v) || v < 1 || v > 28) throw new HttpError(400, 'Invalid cycle day (1-28)');
@@ -802,6 +807,7 @@ app.put('/api/settings/mail', admin, wrap((req, res) => {
     tenant_id: b.tenant_id,
     client_id: b.client_id,
     staff_email: b.staff_email,
+    allowance_email: b.allowance_email,
     app_url: b.app_url || `${req.protocol}://${req.get('host')}`,
     events: b.events || {},
   });

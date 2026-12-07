@@ -10,6 +10,8 @@ const DEFAULT_MAIL = {
   tenant_id: '',
   client_id: '',
   staff_email: '',
+  // Extra addresses that receive the monthly allowance alerts (e.g. the client's IT manager)
+  allowance_email: 'RSaib@ora-iraq.com',
   app_url: '',
   events: {
     client_ticket_created: true,
@@ -35,6 +37,7 @@ function mailConfig(raw = getSettings().mail) {
   cfg.tenant_id = String(cfg.tenant_id || '').trim();
   cfg.client_id = String(cfg.client_id || '').trim();
   cfg.staff_email = String(cfg.staff_email || '').trim();
+  cfg.allowance_email = String(cfg.allowance_email ?? '').trim();
   cfg.app_url = String(cfg.app_url || '').trim().replace(/\/+$/, '');
   return cfg;
 }

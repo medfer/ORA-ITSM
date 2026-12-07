@@ -240,33 +240,45 @@ function checkSla(tickets) {
   }
 }
 
-// Called after time entries change: alert once per month when a usage threshold is crossed
+// Called after time entries change. One alert per period for each milestone crossed
+// (default: 20 h, 30 h, then the full allowance). Only the highest new milestone is emailed.
 function checkAllowance(month, usedMinutes, period) {
   const settings = getSettings();
-  const contract = (Number(settings.contract_hours_month) || 0) * 60;
+  const allowanceH = Number(settings.contract_hours_month) || 0;
+  const contract = allowanceH * 60;
   if (!contract) return;
-  const pct = (usedMinutes / contract) * 100;
-  const thresholds = [...new Set([Number(settings.alert_threshold_pct) || 80, 100])].sort((a, b) => a - b);
-  for (const th of thresholds) {
-    if (pct < th || !firstTime(`allowance:${month}:${th}`)) continue;
-    const over = th >= 100;
-    const hours = (m) => `${Math.round(m / 6) / 10} h`;
-    const body = {
-      heading: over ? 'Monthly allowance fully used' : `${th}% of the monthly allowance used`,
-      intro: over
-        ? `The ${esc(settings.contract_hours_month)} h included this month have been used. Further billable work will be counted as additional hours.`
-        : `${esc(hours(usedMinutes))} of the ${esc(settings.contract_hours_month)} h monthly allowance have been used.`,
-      rows: [['Period', esc(period || month)], ['Used', `<b>${esc(hours(usedMinutes))}</b> (${Math.round(pct)}%)`], ['Allowance', `${esc(settings.contract_hours_month)} h`],
-        ['Remaining', esc(hours(Math.max(0, contract - usedMinutes)))]],
-      tone: over ? '#c42b1c' : '#a15c00',
-    };
-    const staffCfg = enabled('staff_allowance');
-    if (staffCfg) send('staff_allowance', null, adminRecipients(), body.heading, body);
-    if (enabled('client_allowance')) {
-      const clients = db.prepare("SELECT email FROM users WHERE active = 1 AND notify = 1 AND role = 'client'").all().map((u) => u.email);
-      send('client_allowance', null, clients, body.heading, body);
-    }
-  }
+  const hoursList = (Array.isArray(settings.alert_hours) ? settings.alert_hours : []).map(Number)
+    .filter((h) => Number.isFinite(h) && h > 0 && h < allowanceH);
+  const milestones = [...new Set(hoursList)].sort((a, b) => a - b).map((h) => ({ key: `${h}h`, minutes: h * 60 }));
+  milestones.push({ key: '100', minutes: contract, final: true });
+  const crossed = milestones.filter((m) => usedMinutes >= m.minutes);
+  const fresh = crossed.filter((m) => firstTime(`allowance:${month}:${m.key}`));
+  if (!fresh.length) return;
+  const m = fresh[fresh.length - 1];
+  const hours = (x) => `${Math.round(x / 6) / 10} h`;
+  const pct = Math.round((usedMinutes / contract) * 100);
+  const over = !!m.final;
+  const body = {
+    heading: over ? `The ${allowanceH}-hour allowance has been fully used` : `${hours(m.minutes)} of the ${allowanceH}-hour allowance used`,
+    intro: over
+      ? `The ${esc(allowanceH)} h included in this period have been used. Further billable work will be counted as additional hours.`
+      : `<b>${esc(hours(usedMinutes))}</b> of the ${esc(allowanceH)} h support allocation have been consumed for this period.`,
+    rows: [['Period', esc(period || month)], ['Used', `<b>${esc(hours(usedMinutes))}</b> (${pct}%)`], ['Allowance', `${esc(allowanceH)} h`],
+      ['Remaining', esc(hours(Math.max(0, contract - usedMinutes)))]],
+    tone: over ? '#c42b1c' : '#a15c00',
+  };
+  const subject = `Hours usage alert: ${body.heading}`;
+  const lc = (e) => String(e).toLowerCase();
+  const sentTo = new Set();
+  const once = (list) => list.filter((e) => e && !sentTo.has(lc(e)) && sentTo.add(lc(e)));
+  if (enabled('staff_allowance')) send('staff_allowance', null, once(adminRecipients()), subject, body);
+  const clients = enabled('client_allowance')
+    ? db.prepare("SELECT email FROM users WHERE active = 1 AND notify = 1 AND role = 'client'").all().map((u) => u.email)
+    : [];
+  const cfg = mailer.mailConfig();
+  const extra = cfg.enabled ? cfg.allowance_email.split(/[;,\s]+/).filter(Boolean) : [];
+  const toClient = once([...extra, ...clients]);
+  if (toClient.length) send('client_allowance', null, toClient, subject, body);
 }
 
 const safe = (fn) => (...args) => { try { fn(...args); } catch (e) { console.error('[ora-itsm] notification error:', e.message); } };

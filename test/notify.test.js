@@ -128,16 +128,27 @@ test('SLA and allowance alerts are sent once', async () => {
   app.runSlaCheck();
   assert.strictEqual((await drain()).length, 0);
 
+  // Client contact for hours usage alerts (milestones 20 h, 30 h, then 40 h)
+  const saved = (await call('GET', '/settings/mail', null, admin)).body;
+  assert.strictEqual((await call('PUT', '/settings/mail', { ...saved, allowance_email: 'rsaib@ora-iraq.test' }, admin)).status, 200);
   const today = new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10);
-  assert.strictEqual((await call('POST', '/time', { work_date: today, minutes: 20 * 60, description: 'Migration day 1' }, admin)).status, 201);
-  assert.strictEqual((await drain()).length, 0); // 50%: below the 80% threshold
-  assert.strictEqual((await call('POST', '/time', { work_date: today, minutes: 13 * 60, description: 'Migration day 2' }, admin)).status, 201);
+  assert.strictEqual((await call('POST', '/time', { work_date: today, minutes: 19 * 60, description: 'Migration day 1' }, admin)).status, 201);
+  assert.strictEqual((await drain()).length, 0); // below 20 h
+  assert.strictEqual((await call('POST', '/time', { work_date: today, minutes: 60, description: 'Migration day 2' }, admin)).status, 201);
   mails = await drain();
-  assert.strictEqual(mails.length, 1);
-  assert.match(mails[0].subject, /80% of the monthly allowance/);
-  await call('POST', '/time', { work_date: today, minutes: 8 * 60, description: 'More work' }, admin);
+  assert.strictEqual(to(mails, 'rsaib@ora-iraq.test').length, 1);
+  assert.strictEqual(to(mails, 'admin@test.local').length, 1);
+  assert.strictEqual(to(mails, 'it@ora.iq').length, 0); // "all client users" is off by default
+  assert.match(mails[0].subject, /20 h of the 40-hour allowance used/);
+  await call('POST', '/time', { work_date: today, minutes: 5 * 60, description: 'More work' }, admin);
+  assert.strictEqual((await drain()).length, 0); // 25 h: no new milestone
+  await call('POST', '/time', { work_date: today, minutes: 5 * 60, description: 'More work' }, admin);
   mails = await drain();
-  assert.strictEqual(mails.length, 1);
+  assert.strictEqual(to(mails, 'rsaib@ora-iraq.test').length, 1);
+  assert.match(mails[0].subject, /30 h of the 40-hour allowance used/);
+  await call('POST', '/time', { work_date: today, minutes: 10 * 60, description: 'More work' }, admin);
+  mails = await drain();
+  assert.strictEqual(to(mails, 'rsaib@ora-iraq.test').length, 1);
   assert.match(mails[0].subject, /fully used/);
   await call('POST', '/time', { work_date: today, minutes: 30, description: 'Extra' }, admin);
   assert.strictEqual((await drain()).length, 0);

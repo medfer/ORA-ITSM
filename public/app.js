@@ -1288,14 +1288,14 @@ const MAIL_EVENTS = {
     ['client_ticket_created', 'Ticket received (confirmation with ticket number)'],
     ['client_status_changed', 'Status changes: in progress, pending, resolved, closed'],
     ['client_staff_reply', 'Replies from the support team (internal notes are never sent)'],
-    ['client_allowance', 'Monthly allowance alerts (threshold and 100%)'],
+    ['client_allowance', 'Hours usage alerts to all client users (milestones below and allowance used up)'],
   ],
   staff: [
     ['staff_new_ticket', 'New ticket'],
     ['staff_assigned', 'Ticket assigned to an engineer'],
     ['staff_client_reply', 'Client replies'],
     ['staff_sla', 'SLA at risk / breached (assignee + admins)'],
-    ['staff_allowance', 'Monthly allowance alerts (admins)'],
+    ['staff_allowance', 'Hours usage alerts (admins)'],
     ['copy_self', 'Also email the person who made the change (useful for testing)'],
   ],
 };
@@ -1318,7 +1318,8 @@ async function renderSettings() {
           <label>Client<input name="client_name" value="${esc(s.client_name)}"></label>
           <label class="full">Contract name<input name="contract_name" value="${esc(s.contract_name)}"></label>
           <label>Allowance (hours / month)<input name="contract_hours_month" type="number" min="0" step="0.5" value="${esc(s.contract_hours_month)}"></label>
-          <label>Usage alert (%)<input name="alert_threshold_pct" type="number" min="1" max="100" value="${esc(s.alert_threshold_pct)}"></label>
+          <label>Usage alert (%) <span class="hint">— dashboard warning</span><input name="alert_threshold_pct" type="number" min="1" max="100" value="${esc(s.alert_threshold_pct)}"></label>
+          <label>Email alerts at (hours used) <span class="hint">— e.g. 20, 30; an alert is also sent when the allowance is used up</span><input name="alert_hours" value="${esc((s.alert_hours || []).join(', '))}" placeholder="20, 30"></label>
           <label>Ticket prefix<input name="ticket_prefix" value="${esc(s.ticket_prefix)}" maxlength="10"></label>
           <label>Contract start<input name="contract_start" type="month" value="${esc(s.contract_start)}"></label>
           <label>Monthly closing day <span class="hint">— each period runs from this day to the day before it next month</span><input name="contract_cycle_day" type="number" min="1" max="28" step="1" value="${esc(s.contract_cycle_day)}"></label>
@@ -1370,6 +1371,8 @@ async function renderSettings() {
               <input name="client_secret" type="password" autocomplete="new-password" placeholder="${mail.secret_set ? '•••••••• (saved)' : ''}"></label>
             <label class="full">Team address <span class="hint">— optional; e.g. a shared support mailbox. Empty = all engineers and admins</span>
               <input name="staff_email" value="${esc(mail.staff_email)}" placeholder="support@carthagecloudsolutions.com"></label>
+            <label class="full">Hours usage alerts — recipients <span class="hint">— always emailed at each milestone; separate addresses with ;</span>
+              <input name="allowance_email" value="${esc(mail.allowance_email)}" placeholder="RSaib@ora-iraq.com"></label>
             <label class="full">Public address of ORA ITSM <span class="hint">— used for the “View ticket” links</span>
               <input name="app_url" value="${esc(mail.app_url || mail.default_app_url)}"></label>
             <div class="form-section">Notify the client</div>
@@ -1503,7 +1506,7 @@ async function renderSettings() {
         method: 'PUT',
         body: {
           enabled: !!f.get('enabled'), sender: f.get('sender'), tenant_id: f.get('tenant_id'), client_id: f.get('client_id'),
-          client_secret: f.get('client_secret'), staff_email: f.get('staff_email'), app_url: f.get('app_url'), events,
+          client_secret: f.get('client_secret'), staff_email: f.get('staff_email'), allowance_email: f.get('allowance_email'), app_url: f.get('app_url'), events,
         },
       });
       toast('Email settings saved');
